@@ -189,6 +189,35 @@ def gmail_status():
     except Exception:
         return False
 
+def _web_flow(client_config, redirect_uri, state=None):
+    from google_auth_oauthlib.flow import Flow
+    config = {
+        "web": {
+            "client_id": client_config["client_id"],
+            "client_secret": client_config["client_secret"],
+            "auth_uri": client_config.get("auth_uri", "https://accounts.google.com/o/oauth2/auth"),
+            "token_uri": client_config.get("token_uri", "https://oauth2.googleapis.com/token"),
+            "redirect_uris": [redirect_uri],
+        }
+    }
+    flow = Flow.from_client_config(config, scopes=SCOPES, state=state)
+    flow.redirect_uri = redirect_uri
+    return flow
+
+def gmail_auth_url(client_config, redirect_uri):
+    flow = _web_flow(client_config, redirect_uri)
+    url, state = flow.authorization_url(
+        access_type="offline", include_granted_scopes="true", prompt="consent"
+    )
+    return url, state
+
+def complete_gmail_oauth(code, client_config, redirect_uri, state):
+    flow = _web_flow(client_config, redirect_uri, state=state)
+    flow.fetch_token(code=code)
+    creds = flow.credentials
+    TOKEN_PATH.write_text(creds.to_json(), encoding="utf-8")
+    return True
+
 def connect_gmail(credentials_path):
     from google_auth_oauthlib.flow import InstalledAppFlow
     flow = InstalledAppFlow.from_client_secrets_file(credentials_path, SCOPES)
