@@ -39,21 +39,16 @@ def _google_oauth_config():
 oauth_config = _google_oauth_config()
 if oauth_config and st.query_params.get("code"):
     returned_state = st.query_params.get("state", "")
-    saved_state = st.session_state.get("gmail_oauth_state", "")
-    if saved_state and returned_state == saved_state:
-        try:
-            complete_gmail_oauth(
-                st.query_params.get("code"), oauth_config,
-                st.secrets["google_oauth"]["redirect_uri"], saved_state
-            )
-            st.session_state["gmail_oauth_state"] = ""
-            st.query_params.clear()
-            st.success("Gmail connected successfully.")
-            st.rerun()
-        except Exception as exc:
-            st.error(f"Gmail OAuth failed: {exc}")
-    else:
-        st.error("OAuth state mismatch. Settings page se dobara Connect Gmail karein.")
+    try:
+        complete_gmail_oauth(
+            st.query_params.get("code"), oauth_config,
+            st.secrets["google_oauth"]["redirect_uri"], returned_state
+        )
+        st.query_params.clear()
+        st.success("Gmail connected successfully.")
+        st.rerun()
+    except Exception as exc:
+        st.error(f"Gmail OAuth failed: {exc}")
 
 st.markdown("""
 <style>
