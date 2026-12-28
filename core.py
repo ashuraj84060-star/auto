@@ -1,5 +1,8 @@
 import base64
 import os
+import hashlib
+import hmac
+import secrets
 import re
 import sqlite3
 from datetime import datetime
@@ -204,14 +207,28 @@ def _web_flow(client_config, redirect_uri, state=None):
     flow.redirect_uri = redirect_uri
     return flow
 
+def _signed_oauth_state(client_secret):
+    nonce = secrets.token_urlsafe(24)
+    signature = hmac.new(client_secret.encode("utf-8"), nonce.encode("utf-8"), hashlib.sha256).hexdigest()
+    return nonce + "." + signature
+
+def _valid_oauth_state(state, client_secret):
+    try:
+        nonce, signature = state.rsplit(".", 1)
+        expected = hmac.new(client_secret.encode("utf-8"), nonce.encode("utf-8"), hashlib.sha256).hexdigest()
+        return hmac.compare_digest(signature, expected)
+    except (ValueError, AttributeError):
+        return False
+
 def gmail_auth_url(client_config, redirect_uri):
-    flow = _web_flow(client_config, redirect_uri)
-    url, state = flow.authorization_url(
-        access_type="offline", include_granted_scopes="true", prompt="consent"
-    )
+    state = _signed_oauth_state(client_config["client_secret"])
+    flow = _web_flow(client_config, redirect_uri, state=state)
+    url, _ = flow.authorization_url(state=state, access_type="offline", include_granted_scopes="true", prompt="consent")
     return url, state
 
 def complete_gmail_oauth(code, client_config, redirect_uri, state):
+    if not _valid_oauth_state(state, client_config["client_secret"]):
+        raise ValueError("OAuth state verification failed. Settings se fresh connection start karein.")
     flow = _web_flow(client_config, redirect_uri, state=state)
     flow.fetch_token(code=code)
     creds = flow.credentials
