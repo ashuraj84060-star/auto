@@ -17,11 +17,43 @@ from core import (
     add_campaign, list_campaigns, log_draft, list_drafts,
     extract_public_emails, generate_email, gmail_status,
     connect_gmail, create_gmail_draft, disconnect_gmail, valid_email,
+    gmail_auth_url, complete_gmail_oauth,
 )
 
 APP_DIR = Path(__file__).parent
 st.set_page_config(page_title="Creator Outreach Agent", page_icon="✉️", layout="wide")
 init_db()
+
+def _google_oauth_config():
+    try:
+        cfg = st.secrets["google_oauth"]
+        return {
+            "client_id": cfg["client_id"],
+            "client_secret": cfg["client_secret"],
+            "auth_uri": cfg.get("auth_uri", "https://accounts.google.com/o/oauth2/auth"),
+            "token_uri": cfg.get("token_uri", "https://oauth2.googleapis.com/token"),
+        }
+    except Exception:
+        return None
+
+oauth_config = _google_oauth_config()
+if oauth_config and st.query_params.get("code"):
+    returned_state = st.query_params.get("state", "")
+    saved_state = st.session_state.get("gmail_oauth_state", "")
+    if saved_state and returned_state == saved_state:
+        try:
+            complete_gmail_oauth(
+                st.query_params.get("code"), oauth_config,
+                st.secrets["google_oauth"]["redirect_uri"], saved_state
+            )
+            st.session_state["gmail_oauth_state"] = ""
+            st.query_params.clear()
+            st.success("Gmail connected successfully.")
+            st.rerun()
+        except Exception as exc:
+            st.error(f"Gmail OAuth failed: {exc}")
+    else:
+        st.error("OAuth state mismatch. Settings page se dobara Connect Gmail karein.")
 
 st.markdown("""
 <style>
@@ -241,26 +273,27 @@ elif page == "Campaigns":
 elif page == "Settings":
     st.title("Settings")
     st.subheader("Gmail connection")
-    st.write("Gmail API OAuth is used to create drafts in your own Gmail account. The app does not send messages.")
-    st.write("1. Google Cloud Console mein project banayein (free). 2. Gmail API enable karein. 3. OAuth Client ID (Desktop app) banakar JSON download karein. 4. File ko is app folder mein `credentials.json` naam se rakhein.")
-    credential_file = APP_DIR / "credentials.json"
-    if credential_file.exists():
-        st.success("credentials.json found.")
+    st.write("Gmail API OAuth se aapke Gmail account mein drafts bante hain. App email automatically send nahi karta.")
+    st.write("Google Cloud mein Web application OAuth client banayein. Client ID aur Client Secret ko Streamlit Cloud → App → Settings → Secrets mein hi save karein; GitHub ya chat mein share na karein.")
+    oauth_config = _google_oauth_config()
+    if oauth_config:
         if st.button("Connect Gmail", type="primary"):
             try:
-                connect_gmail(str(credential_file))
-                st.success("Gmail connected.")
-                st.rerun()
+                redirect_uri = st.secrets["google_oauth"]["redirect_uri"]
+                auth_url, state = gmail_auth_url(oauth_config, redirect_uri)
+                st.session_state["gmail_oauth_state"] = state
+                st.link_button("Continue to Google", auth_url)
+                st.info("Google sign-in link ready hai. Us par click karke Gmail permission approve karein.")
             except Exception as exc:
-                st.error(f"Gmail connection failed: {exc}")
+                st.error(f"OAuth setup error: {exc}")
     else:
-        st.warning("credentials.json not found. Gmail connect karne se pehle setup complete karein.")
-        st.code(str(credential_file))
+        st.warning("Streamlit Cloud Secrets mein [google_oauth] settings abhi add nahi ki gayi hain.")
+        st.code('[google_oauth]\nclient_id = "YOUR_WEB_CLIENT_ID"\nclient_secret = "YOUR_WEB_CLIENT_SECRET"\nredirect_uri = "https://ashu-creator-outreach.streamlit.app/"')
     if gmail_status():
         st.success("Gmail is connected.")
         if st.button("Disconnect Gmail"):
             disconnect_gmail()
-            st.success("Local Gmail token removed.")
+            st.success("Gmail token removed from the app server.")
             st.rerun()
     st.divider()
     st.subheader("Local AI (Ollama)")
@@ -276,5 +309,5 @@ elif page == "Settings":
             st.error(f"Ollama not reachable: {exc}")
     st.divider()
     st.subheader("Data and privacy")
-    st.write("Creators, campaign records and local OAuth token are stored on this computer. Never upload credentials.json or token files to GitHub.")
+    st.write("Cloud deployment mein app data aur OAuth token server-side store hote hain; Streamlit Cloud storage persistent guarantee nahi karta. Never upload OAuth secrets or token files to GitHub.")
     st.caption("This app intentionally creates Gmail drafts only. You review and send them manually.")
